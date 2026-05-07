@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CNC 릴리프 변환기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0;
+         display: flex; height: 100vh; overflow: hidden; }
+
+  /* ── 사이드바 ── */
+  #sidebar {
+    width: 370px; min-width: 350px; background: #16213e;
+    padding: 16px 14px; overflow-y: auto; overflow-x: hidden;
+    display: flex; flex-direction: column; gap: 12px;
+    border-right: 1px solid #0f3460;
+  }
+  h1 { font-size: 1.05rem; color: #e94560; text-align: center; letter-spacing: 1px; }
+
+  /* 파일 업로드 */
+  #drop-zone {
+    border: 2px dashed #0f3460; border-radius: 8px; padding: 14px;
+    text-align: center; cursor: pointer; transition: border-color .2s;
+    font-size: .83rem; color: #888;
+  }
+  #drop-zone:hover, #drop-zone.drag-over { border-color: #e94560; color: #e94560; }
+  #drop-zone input { display: none; }
+  #file-name { margin-top: 5px; font-size: .73rem; color: #aaa; word-break: break-all; }
+
+  /* 모드 버튼 */
+  .mode-group { display: flex; gap: 5px; }
+  .mode-btn {
+    flex: 1; padding: 7px 2px; border: 1px solid #0f3460; border-radius: 6px;
+    background: #1a1a2e; color: #aaa; cursor: pointer; font-size: .76rem;
+    transition: all .2s; text-align: center;
+  }
+  .mode-btn:hover  { border-color: #e94560; color: #e94560; }
+  .mode-btn.active { background: #e94560; border-color: #e94560; color: #fff; font-weight: 600; }
+
+  /* 섹션 제목 */
+  .section-title { font-size: .73rem; color: #e94560; text-transform: uppercase;
+                   letter-spacing: 1px; margin-bottom: 5px; }
+
+  /* 슬라이더 행 */
+  .param-row { display: flex; align-items: center; gap: 5px; margin-bottom: 7px; }
+  .param-row label { font-size: .74rem; color: #ccc; width: 100px; flex-shrink: 0; line-height: 1.3; }
+  .param-row input[type=range]  { flex: 1; min-width: 0; accent-color: #e94560; cursor: pointer; }
+  .param-row input[type=number] {
+    width: 52px; flex-shrink: 0;
+    background: #0f3460; border: 1px solid #1a4a80; border-radius: 4px;
+    color: #e0e0e0; padding: 2px 4px; font-size: .74rem; text-align: center;
+  }
+  .param-row input[type=number]::-webkit-inner-spin-button { opacity: 0.5; }
+
+  /* 체크박스 행 */
+  .check-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .check-row input[type=checkbox] { accent-color: #e94560; width: 15px; height: 15px; cursor: pointer; }
+  .check-row label { font-size: .78rem; color: #e0e0e0; cursor: pointer; }
+
+  /* 서브 슬라이더 (체크박스에 종속) */
+  .sub-params { margin-left: 22px; }
+  .sub-params.disabled { opacity: .35; pointer-events: none; }
+
+  /* hint 텍스트 */
+  .hint-text { font-size: .68rem; color: #888; margin: -4px 0 7px 100px; line-height: 1.4; }
+
+  /* portrait 패널 */
+  #portrait-panel { display: none; }
+  #portrait-panel.visible { display: block; }
+
+  .p-box {
+    background: #0f3460; border-radius: 8px; padding: 9px 11px;
+    border-left: 3px solid #e94560; margin-bottom: 8px;
+  }
+  .p-box-title { font-size: .71rem; color: #e94560; font-weight: 600;
+                 letter-spacing: .5px; margin-bottom: 7px; }
+
+  .raise-box {
+    background: #0d2235; border-radius: 8px; padding: 9px 11px;
+    border-left: 3px solid #26c6da; margin-bottom: 8px;
+  }
+  .raise-box .p-box-title { color: #26c6da; }
+
+  .protect-box {
+    background: #12294a; border-radius: 8px; padding: 9px 11px;
+    border-left: 3px solid #ffa726; margin-bottom: 8px;
+  }
+  .protect-box .p-box-title { color: #ffa726; }
+
+  /* 버튼 */
+  .btn { width: 100%; padding: 10px; border: none; border-radius: 8px;
+         font-size: .88rem; font-weight: 600; cursor: pointer; transition: opacity .2s; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn-convert  { background: #e94560; color: #fff; }
+  .btn-download { background: #0f3460; color: #4fc3f7; border: 1px solid #4fc3f7; }
+  .btn-convert:hover:not(:disabled),
+  .btn-download:hover:not(:disabled) { opacity: .85; }
+
+  /* 상태 */
+  #status { font-size: .78rem; text-align: center; min-height: 17px; padding: 3px; border-radius: 4px; }
+  #status.ok      { color: #66bb6a; }
+  #status.err     { color: #ef5350; background: #1a0a0a; }
+  #status.loading { color: #ffa726; }
+
+  /* 3D 영역 */
+  #preview-area { flex: 1; position: relative; background: #0a0a1a; }
+  #three-canvas { width: 100%; height: 100%; display: block; }
+  #preview-hint {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    color: #333; font-size: .88rem; text-align: center; pointer-events: none;
+  }
+  #loading-overlay {
+    position: absolute; inset: 0; background: rgba(10,10,26,.72);
+    display: none; align-items: center; justify-content: center;
+    flex-direction: column; gap: 12px; z-index: 10;
+  }
+  #loading-overlay.visible { display: flex; }
+  .spinner {
+    width: 42px; height: 42px; border: 4px solid #0f3460;
+    border-top-color: #e94560; border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<!-- ══════ 사이드바 ══════ -->
+<div id="sidebar">
+  <h1>🪵 CNC 릴리프 변환기</h1>
+
+  <!-- 파일 선택 -->
+  <div>
+    <div class="section-title">이미지 선택</div>
+    <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <input type="file" id="file-input" accept="image/*">
+      <div>클릭하거나 이미지를 끌어다 놓으세요</div>
+      <div id="file-name">선택된 파일 없음</div>
+    </div>
+  </div>
+
+  <!-- 모드 -->
+  <div>
+    <div class="section-title">변환 모드</div>
+    <div class="mode-group">
+      <div class="mode-btn active" data-mode="engrave">일반 음각</div>
+      <div class="mode-btn"        data-mode="emboss">일반 양각</div>
+      <div class="mode-btn"        data-mode="portrait_emboss">인물 양각</div>
+    </div>
+  </div>
+
+  <!-- 기본 설정 -->
+  <div>
+    <div class="section-title">기본 설정</div>
+    <div class="param-row">
+      <label>평활화 강도</label>
+      <input type="range"  id="smoothing"         min="0"   max="15"  step="0.5"  value="3">
+      <input type="number" id="smoothing-num"      min="0"   max="15"  step="0.5"  value="3">
+    </div>
+    <div class="param-row">
+      <label>최소 높이 (mm)</label>
+      <input type="range"  id="min-height"         min="0"   max="5"   step="0.1"  value="0">
+      <input type="number" id="min-height-num"      min="0"   max="5"   step="0.1"  value="0">
+    </div>
+    <div class="param-row">
+      <label>최대 높이 (mm)</label>
+      <input type="range"  id="max-height"         min="1"   max="30"  step="0.5"  value="10">
+      <input type="number" id="max-height-num"      min="1"   max="30"  step="0.5"  value="10">
+    </div>
+    <div class="param-row">
+      <label>베이스 두께 (mm)</label>
+      <input type="range"  id="base-thickness"     min="1"   max="50"  step="0.5"  value="18">
+      <input type="number" id="base-thickness-num" min="1"   max="50"  step="0.5"  value="18">
+    </div>
+  </div>
+
+  <!-- 인물 양각 전용 -->
+  <div id="portrait-panel">
+    <div class="section-title">인물 양각 전용 옵션</div>
+
+    <!-- 블렌딩 -->
+    <div class="p-box">
+      <div class="p-box-title">▸ 형태 블렌딩</div>
+      <div class="param-row">
+        <label>형태 블러 크기</label>
+        <input type="range"  id="sigma-large"          min="2"    max="20"  step="0.5"  value="6">
+        <input type="number" id="sigma-large-num"       min="2"    max="20"  step="0.5"  value="6">
+      </div>
+      <div class="param-row">
+        <label>디테일 블러</label>
+        <input type="range"  id="sigma-small"          min="0.5"  max="5"   step="0.1"  value="1.5">
+        <input type="number" id="sigma-small-num"       min="0.5"  max="5"   step="0.1"  value="1.5">
+      </div>
+      <div class="param-row">
+        <label>형태 강도</label>
+        <input type="range"  id="shape-strength"       min="0"    max="1"   step="0.05" value="0.85">
+        <input type="number" id="shape-strength-num"    min="0"    max="1"   step="0.05" value="0.85">
+      </div>
+      <div class="param-row">
+        <label>디테일 강도</label>
+        <input type="range"  id="detail-strength"      min="0"    max="1"   step="0.05" value="0.15">
+        <input type="number" id="detail-strength-num"   min="0"    max="1"   step="0.05" value="0.15">
+      </div>
+      <div class="param-row">
+        <label>기본 선 제한</label>
+        <input type="range"  id="dark-line-limit"      min="0"    max="0.8" step="0.05" value="0.25">
+        <input type="number" id="dark-line-limit-num"   min="0"    max="0.8" step="0.05" value="0.25">
+      </div>
+      <div class="param-row">
+        <label>감마 보정</label>
+        <input type="range"  id="portrait-gamma"       min="0.3"  max="2.0" step="0.05" value="0.8">
+        <input type="number" id="portrait-gamma-num"    min="0.3"  max="2.0" step="0.05" value="0.8">
+      </div>
+    </div>
+
+    <!-- 어두운 선 양각화 -->
+    <div class="raise-box">
+      <div class="p-box-title">✦ 어두운 선 양각화 (머리카락·윤곽선 → 돌출 릿지)</div>
+
+      <div class="check-row">
+        <input type="checkbox" id="dark-line-raise-enabled" checked>
+        <label for="dark-line-raise-enabled">어두운 선을 양각으로 변환</label>
+      </div>
+
+      <div class="sub-params" id="raise-sub">
+        <div class="param-row">
+          <label>양각 강도</label>
+          <input type="range"  id="dark-line-raise-strength"     min="0"   max="1"   step="0.01" value="0.5">
+          <input type="number" id="dark-line-raise-strength-num"  min="0"   max="1"   step="0.01" value="0.5">
+        </div>
+        <div class="hint-text">↑ 높을수록 어두운 선이 더 높이 돌출됩니다</div>
+
+        <div class="param-row">
+          <label>선 두께 (blur)</label>
+          <input type="range"  id="dark-line-width"     min="0.5" max="5"   step="0.1"  value="1.5">
+          <input type="number" id="dark-line-width-num"  min="0.5" max="5"   step="0.1"  value="1.5">
+        </div>
+        <div class="hint-text">↑ 높을수록 릿지 폭이 넓고 부드러워집니다</div>
+      </div>
+    </div>
+
+    <!-- 어두운 영역 보호 -->
+    <div class="protect-box">
+      <div class="p-box-title">🛡 어두운 영역 보호 (최소 높이 제한)</div>
+      <div class="param-row">
+        <label>어두운 선 보호</label>
+        <input type="range"  id="dark-floor"          min="0"    max="0.9" step="0.01" value="0.45">
+        <input type="number" id="dark-floor-num"       min="0"    max="0.9" step="0.01" value="0.45">
+      </div>
+      <div class="hint-text">↑ 높을수록 어두운 부분이 덜 파임 (양각화와 별개)</div>
+
+      <div class="param-row">
+        <label>어두운 영역 기준</label>
+        <input type="range"  id="dark-threshold"      min="0.05" max="0.8" step="0.01" value="0.35">
+        <input type="number" id="dark-threshold-num"   min="0.05" max="0.8" step="0.01" value="0.35">
+      </div>
+      <div class="hint-text">↑ 이 값 미만 픽셀을 어두운 영역으로 판정</div>
+
+      <div class="param-row">
+        <label>머리카락 결 강도</label>
+        <input type="range"  id="dark-detail-strength"     min="0" max="0.3" step="0.01" value="0.05">
+        <input type="number" id="dark-detail-strength-num"  min="0" max="0.3" step="0.01" value="0.05">
+      </div>
+      <div class="hint-text">↑ 어두운 영역의 미세 질감 강도</div>
+    </div>
+
+  </div><!-- /portrait-panel -->
+
+  <div id="status">이미지를 선택하면 자동 변환됩니다.</div>
+  <button class="btn btn-convert"  id="btn-convert"  disabled>▶ 변환하기</button>
+  <button class="btn btn-download" id="btn-download" disabled>⬇ STL 다운로드</button>
+</div>
+
+<!-- ══════ 3D 미리보기 ══════ -->
+<div id="preview-area">
+  <canvas id="three-canvas"></canvas>
+  <div id="preview-hint">
+    변환 완료 후 3D 미리보기가 여기에 표시됩니다<br>
+    <small>드래그: 회전 &nbsp;|&nbsp; 스크롤: 줌</small>
+  </div>
+  <div id="loading-overlay">
+    <div class="spinner"></div>
+    <div style="color:#e94560;font-size:.88rem;">변환 중...</div>
+  </div>
+</div>
+
+<!-- Three.js -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
